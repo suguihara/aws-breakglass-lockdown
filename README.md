@@ -174,7 +174,7 @@ Deployed and idle, waiting for an incident, the automation costs USD 1.00 a mont
 | [Amazon API Gateway](https://aws.amazon.com/api-gateway/pricing/) | 1 HTTP API for approvals | USD 1.00 per million requests | 0.00 |
 | [Amazon SNS](https://aws.amazon.com/sns/pricing/) | 2 topics with email subscriptions | 1,000 emails a month free, then USD 2.00 per 100,000 | 0.00 |
 | [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 2 rules on the default bus in the home Region, plus 2 in each extra Region | AWS service events ingested: free; delivery to another account: USD 1.00 per million | 0.00 (charged only when an event matches) |
-| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 4 log groups (Lambda, Step Functions, API) | USD 0.50 per GB ingested; USD 0.03 per GB-month stored | 0.00 |
+| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 5 log groups (2 Lambda functions, 2 state machines, API) | USD 0.50 per GB ingested; USD 0.03 per GB-month stored | 0.00 |
 | AWS Organizations, SCPs, StackSets and IAM | Quarantine OU, 2 SCPs, the StackSet with the member-account roles, roles and policies | No charge | 0.00 |
 | **Standby total** |  |  | **1.00 in year 1 · 3.00 at the cap** |
 

@@ -174,7 +174,7 @@ Implantada e parada, à espera de um incidente, a automação custa US$ 1,00 por
 | [Amazon API Gateway](https://aws.amazon.com/api-gateway/pricing/) | 1 HTTP API de aprovação | US$ 1,00 por milhão de requisições | 0,00 |
 | [Amazon SNS](https://aws.amazon.com/sns/pricing/) | 2 tópicos com assinatura de e-mail | 1.000 e-mails/mês grátis, depois US$ 2,00 por 100 mil | 0,00 |
 | [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 2 regras no barramento padrão da região principal, mais 2 em cada região extra | eventos de serviços AWS ingeridos: grátis; entrega a outra conta: US$ 1,00 por milhão | 0,00 (só cobra quando um evento casa) |
-| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 4 grupos de log (Lambda, Step Functions, API) | US$ 0,50/GB ingerido; US$ 0,03/GB-mês armazenado | 0,00 |
+| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 5 grupos de log (2 Lambdas, 2 máquinas de estados, API) | US$ 0,50/GB ingerido; US$ 0,03/GB-mês armazenado | 0,00 |
 | AWS Organizations, SCPs, StackSets e IAM | OU de quarentena, 2 SCPs, StackSet das roles nas contas membro, roles e políticas | sem cobrança | 0,00 |
 | **Total em standby** |  |  | **1,00 no ano 1 · 3,00 no teto** |
 
