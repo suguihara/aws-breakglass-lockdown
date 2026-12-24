@@ -62,3 +62,13 @@ output "event_bus_arn" {
   description = "Default event bus of the home Region; the alarm_region module forwards events here."
   value       = "arn:${local.partition}:events:${local.region}:${local.account_id}:event-bus/default"
 }
+
+output "events_dlq_url" {
+  description = "Dead-letter queue for triggers and alerts EventBridge could not deliver. Any message here raised an alarm."
+  value       = aws_sqs_queue.events_dlq.id
+}
+
+output "self_monitoring_alarms" {
+  description = "CloudWatch alarms that page the escalation topic when the automation itself fails."
+  value       = [for a in aws_cloudwatch_metric_alarm.self : a.alarm_name]
+}

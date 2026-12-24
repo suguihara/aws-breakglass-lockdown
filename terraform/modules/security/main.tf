@@ -19,6 +19,8 @@ locals {
 }
 
 # ---------------------------------------------------------------- encryption key
+# EventBridge and CloudWatch need the key to publish to the encrypted topics. The SNS documentation gives
+# these statements without conditions; who may publish is limited by each topic's policy (aws:SourceArn).
 data "aws_iam_policy_document" "kms" {
   statement {
     sid       = "AccountAdministration"
@@ -38,10 +40,15 @@ data "aws_iam_policy_document" "kms" {
       type        = "Service"
       identifiers = ["events.amazonaws.com"]
     }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
+  }
+
+  statement {
+    sid       = "CloudWatchAlarmsPublishToEncryptedTopics"
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
     }
   }
 }
@@ -203,7 +210,7 @@ data "aws_iam_policy_document" "escalation_topic" {
   }
 
   statement {
-    sid       = "BreakGlassUseAlarm"
+    sid       = "EventBridgeAlerts"
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.escalation.arn]
     principals {
@@ -213,7 +220,22 @@ data "aws_iam_policy_document" "escalation_topic" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.breakglass_use.arn]
+      values   = [aws_cloudwatch_event_rule.breakglass_use.arn, aws_cloudwatch_event_rule.execution_status.arn]
+    }
+  }
+
+  statement {
+    sid       = "SelfMonitoringAlarms"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.escalation.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${local.partition}:cloudwatch:${local.region}:${local.account_id}:alarm:${local.prefix}-*"]
     }
   }
 }

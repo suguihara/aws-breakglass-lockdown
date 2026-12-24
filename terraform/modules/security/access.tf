@@ -40,6 +40,15 @@ resource "aws_cloudwatch_event_target" "guardduty" {
   rule     = aws_cloudwatch_event_rule.guardduty.name
   arn      = aws_sfn_state_machine.lockdown.arn
   role_arn = aws_iam_role.events.arn
+
+  dead_letter_config {
+    arn = aws_sqs_queue.events_dlq.arn
+  }
+
+  retry_policy {
+    maximum_event_age_in_seconds = var.event_retry_max_age_seconds
+    maximum_retry_attempts       = var.event_retry_attempts
+  }
 }
 
 # ---------------------------------------------------------------- break-glass entry role
@@ -125,6 +134,15 @@ resource "aws_cloudwatch_event_rule" "breakglass_use" {
 resource "aws_cloudwatch_event_target" "breakglass_use" {
   rule = aws_cloudwatch_event_rule.breakglass_use.name
   arn  = aws_sns_topic.escalation.arn
+
+  dead_letter_config {
+    arn = aws_sqs_queue.events_dlq.arn
+  }
+
+  retry_policy {
+    maximum_event_age_in_seconds = var.event_retry_max_age_seconds
+    maximum_retry_attempts       = var.event_retry_attempts
+  }
 
   input_transformer {
     input_paths = {

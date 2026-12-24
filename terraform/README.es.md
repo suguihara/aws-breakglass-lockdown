@@ -24,9 +24,9 @@ Esta carpeta despliega la automatización de break-glass y lockdown descrita en 
 
 | Módulo | Cuenta | Recursos |
 | --- | --- | --- |
-| [`modules/security`](modules/security) | Seguridad (respuesta a incidentes) | Máquinas de estados Lockdown y Unlock, Lambdas de acciones y de aprobación, API de aprobación autenticada con IAM, tabla de estado en DynamoDB, bucket S3 de evidencia con Object Lock, clave de KMS, temas de SNS, disparo de GuardDuty, rol de entrada de break-glass con alarma de uso, políticas de operador y de aprobador |
+| [`modules/security`](modules/security) | Seguridad (respuesta a incidentes) | Máquinas de estados Lockdown y Unlock, Lambdas de acciones y de aprobación, API de aprobación autenticada con IAM, tabla de estado en DynamoDB, bucket S3 de evidencia con Object Lock, clave de KMS, temas de SNS, disparo de GuardDuty, rol de entrada de break-glass con alarma de uso, políticas de operador y de aprobador, alarmas de automonitoreo y cola dead-letter de EventBridge |
 | [`modules/management`](modules/management) | Administración | OU y SCP Quarantine, una SCP que protege los roles de break-glass en toda la organización, `BreakGlassOrgQuarantineRole`, un StackSet administrado por el servicio que crea `BreakGlassContainmentRole` y `BreakGlass-IR` en el path `/breakglass/` de las cuentas miembro |
-| [`modules/alarm_region`](modules/alarm_region) | Seguridad, una vez por cada región adicional | Reenvía los findings de GuardDuty y el uso del rol de break-glass a la región principal |
+| [`modules/alarm_region`](modules/alarm_region) | Seguridad, una vez por cada región adicional | Reenvía los findings de GuardDuty y el uso del rol de break-glass a la región principal, con reintentos y cola dead-letter (alarma opcional mediante `alarm_topic_arn`) |
 | [`examples/complete`](examples/complete) | Ambas | Los tres módulos conectados |
 
 El código de las Lambdas está en [`../lambda/breakglass`](../lambda/breakglass) y Terraform lo empaqueta. La contención llama directamente a las APIs de AWS; no se usan los runbooks `AWSSupport-Contain*` de AWS, así que cada valor original queda registrado en un solo lugar y la máquina de estados Unlock puede restaurarlo.
@@ -60,6 +60,7 @@ terraform apply
 Después del apply:
 
 - Confirme las suscripciones de correo de SNS (cada dirección recibe un correo de confirmación).
+- Suscriba al equipo de guardia al tema de escalamiento. Además de los timeouts y del uso del rol de break-glass, recibe las alertas de automonitoreo: ejecuciones de Lockdown o Unlock que fallan, exceden el tiempo o se abortan, errores en cualquiera de las dos Lambdas o en la API de aprobación, y cualquier disparo o alerta que EventBridge no pudo entregar, que queda en la cola dead-letter (`events_dlq_url`).
 - Asigne `operator_policy_arn` y `approver_policy_arn` a las personas correctas, por ejemplo mediante permission sets de IAM Identity Center en la cuenta de seguridad.
 - Verifique que las instancias del StackSet terminaron en todas las cuentas destino (consola de CloudFormation, StackSets).
 - Ejecute un Nivel 1 en una cuenta de prueba, luego un Nivel 2 sobre una instancia y un usuario desechables, y luego un Unlock.
@@ -73,6 +74,7 @@ Variables que más cambian el comportamiento:
 | `approval_timeout_seconds` / `max_escalations` | `1800` / `3` | Cuánto espera cada compuerta y cuántas veces escala antes de detenerse |
 | `protected_account_ids` | `[]` | Cuentas que nunca se contienen; las de administración y seguridad siempre están protegidas |
 | `exempt_role_patterns` / `scp_exempt_role_patterns` | `[]` | Roles adicionales que el Nivel 3 no toca y que la SCP de cuarentena deja pasar. Use nombres exactos, como los roles de AWS Security Incident Response en sus cuentas, y agréguelos a `protected_role_arn_patterns`. |
+| `event_retry_max_age_seconds` / `event_retry_attempts` | `3600` / `10` | Cuánto tiempo y cuántas veces EventBridge reintenta un disparo o una alerta antes de enviarlo a la cola dead-letter |
 | `protect_breakglass_roles` | `true` | SCP de organización que impide que nadie, salvo el StackSet, modifique los roles de break-glass |
 | `delete_root_credentials` | `false` | El Nivel 3 borra las credenciales de root de las cuentas miembro. Unlock no puede deshacerlo. Configúrelo en ambos módulos. |
 | `memory_capture_document` | `""` | Documento de SSM que se ejecuta en las instancias antes del aislamiento; vacío significa capturar la memoria a mano |

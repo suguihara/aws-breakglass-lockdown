@@ -24,9 +24,9 @@ This folder deploys the break-glass and lockdown automation described in the [ma
 
 | Module | Account | Resources |
 | --- | --- | --- |
-| [`modules/security`](modules/security) | Security (incident response) | Lockdown and Unlock state machines, actions and approval Lambdas, IAM-authenticated approval API, DynamoDB state table, S3 evidence bucket with Object Lock, KMS key, SNS topics, GuardDuty trigger, break-glass entry role with a use alarm, operator and approver policies |
+| [`modules/security`](modules/security) | Security (incident response) | Lockdown and Unlock state machines, actions and approval Lambdas, IAM-authenticated approval API, DynamoDB state table, S3 evidence bucket with Object Lock, KMS key, SNS topics, GuardDuty trigger, break-glass entry role with a use alarm, operator and approver policies, self-monitoring alarms and an EventBridge dead-letter queue |
 | [`modules/management`](modules/management) | Management | Quarantine OU and SCP, an SCP that protects the break-glass roles across the organization, `BreakGlassOrgQuarantineRole`, a service-managed StackSet that creates `BreakGlassContainmentRole` and `BreakGlass-IR` on the `/breakglass/` path in member accounts |
-| [`modules/alarm_region`](modules/alarm_region) | Security, once per extra Region | Forwards GuardDuty findings and break-glass role use to the home Region |
+| [`modules/alarm_region`](modules/alarm_region) | Security, once per extra Region | Forwards GuardDuty findings and break-glass role use to the home Region, with retries and a dead-letter queue (alarm optional through `alarm_topic_arn`) |
 | [`examples/complete`](examples/complete) | Both | The three modules wired together |
 
 The Lambda code is in [`../lambda/breakglass`](../lambda/breakglass) and is packaged by Terraform. Containment calls AWS APIs directly; the AWS `AWSSupport-Contain*` runbooks are not used, so every original value is recorded in one place and the Unlock state machine can restore it.
@@ -60,6 +60,7 @@ terraform apply
 After the apply:
 
 - Confirm the SNS email subscriptions (each address gets a confirmation email).
+- Subscribe the on-call team to the escalation topic. Besides timeouts and break-glass role use, it receives the self-monitoring alerts: Lockdown or Unlock executions that fail, time out or are aborted, errors in either Lambda or in the approval API, and any trigger or alert EventBridge could not deliver, which waits in the dead-letter queue (`events_dlq_url`).
 - Attach `operator_policy_arn` and `approver_policy_arn` to the right people, for example through IAM Identity Center permission sets in the security account.
 - Check the StackSet instances finished in every target account (CloudFormation console, StackSets).
 - Run a Tier 1 against a test account, then a Tier 2 against a disposable instance and user, then an Unlock.
@@ -73,6 +74,7 @@ Variables that change behavior the most:
 | `approval_timeout_seconds` / `max_escalations` | `1800` / `3` | How long each gate waits and how many times it escalates before stopping |
 | `protected_account_ids` | `[]` | Accounts never contained; management and security are always protected |
 | `exempt_role_patterns` / `scp_exempt_role_patterns` | `[]` | Extra roles Tier 3 leaves alone and the quarantine SCP lets through. Use exact names, such as the AWS Security Incident Response roles in your accounts, and add them to `protected_role_arn_patterns`. |
+| `event_retry_max_age_seconds` / `event_retry_attempts` | `3600` / `10` | How long and how many times EventBridge retries a trigger or an alert before sending it to the dead-letter queue |
 | `protect_breakglass_roles` | `true` | Organization SCP that stops anyone but the StackSet from changing the break-glass roles |
 | `delete_root_credentials` | `false` | Tier 3 deletes member root credentials. Unlock cannot undo it. Set it in both modules. |
 | `memory_capture_document` | `""` | SSM document run on instances before isolation; empty means capture memory by hand |

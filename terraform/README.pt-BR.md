@@ -24,9 +24,9 @@ Esta pasta implanta a automação de break-glass e lockdown descrita no [README 
 
 | Módulo | Conta | Recursos |
 | --- | --- | --- |
-| [`modules/security`](modules/security) | Segurança (resposta a incidentes) | State machines Lockdown e Unlock, Lambdas de ações e de aprovação, API de aprovação com autenticação IAM, tabela DynamoDB de estado, bucket S3 de evidências com Object Lock, chave KMS, tópicos SNS, gatilho do GuardDuty, role de entrada do break-glass com alarme de uso, policies de operador e aprovador |
+| [`modules/security`](modules/security) | Segurança (resposta a incidentes) | State machines Lockdown e Unlock, Lambdas de ações e de aprovação, API de aprovação com autenticação IAM, tabela DynamoDB de estado, bucket S3 de evidências com Object Lock, chave KMS, tópicos SNS, gatilho do GuardDuty, role de entrada do break-glass com alarme de uso, policies de operador e aprovador, alarmes de automonitoramento e fila dead-letter do EventBridge |
 | [`modules/management`](modules/management) | Gerenciamento | OU Quarantine e SCP, uma SCP que protege as roles de break-glass em toda a organização, `BreakGlassOrgQuarantineRole`, StackSet gerenciado pelo serviço que cria `BreakGlassContainmentRole` e `BreakGlass-IR` no caminho `/breakglass/` das contas membro |
-| [`modules/alarm_region`](modules/alarm_region) | Segurança, uma vez por região extra | Encaminha findings do GuardDuty e o uso da role de break-glass para a região principal |
+| [`modules/alarm_region`](modules/alarm_region) | Segurança, uma vez por região extra | Encaminha findings do GuardDuty e o uso da role de break-glass para a região principal, com retries e fila dead-letter (alarme opcional via `alarm_topic_arn`) |
 | [`examples/complete`](examples/complete) | As duas | Os três módulos ligados |
 
 O código das Lambdas fica em [`../lambda/breakglass`](../lambda/breakglass) e o Terraform empacota. A contenção chama as APIs da AWS diretamente, sem os runbooks `AWSSupport-Contain*`, para que todo valor original fique registrado num só lugar e o Unlock consiga restaurá-lo.
@@ -60,6 +60,7 @@ terraform apply
 Depois do apply:
 
 - Confirme as assinaturas de e-mail do SNS (cada endereço recebe um e-mail de confirmação).
+- Inscreva o plantão no tópico de escalonamento. Além de timeouts e do uso da role de break-glass, ele recebe os alertas de automonitoramento: execuções de Lockdown ou Unlock que falham, estouram o tempo ou são abortadas, erros nas duas Lambdas ou na API de aprovação, e qualquer gatilho ou alerta que o EventBridge não conseguiu entregar, que fica na fila dead-letter (`events_dlq_url`).
 - Anexe `operator_policy_arn` e `approver_policy_arn` às pessoas certas, por exemplo com permission sets do IAM Identity Center na conta de segurança.
 - Confira se as instâncias do StackSet terminaram em todas as contas (console do CloudFormation, StackSets).
 - Rode um Nível 1 numa conta de teste, depois um Nível 2 numa instância e num usuário descartáveis, depois um Unlock.
@@ -73,6 +74,7 @@ Variáveis que mais mudam o comportamento:
 | `approval_timeout_seconds` / `max_escalations` | `1800` / `3` | Quanto cada aprovação espera e quantas vezes escala antes de parar |
 | `protected_account_ids` | `[]` | Contas que nunca são contidas; gerenciamento e segurança sempre são protegidas |
 | `exempt_role_patterns` / `scp_exempt_role_patterns` | `[]` | Roles extras que o Nível 3 não toca e que a SCP de quarentena deixa passar. Use nomes exatos, como as roles do AWS Security Incident Response nas suas contas, e inclua-as em `protected_role_arn_patterns`. |
+| `event_retry_max_age_seconds` / `event_retry_attempts` | `3600` / `10` | Por quanto tempo e quantas vezes o EventBridge tenta de novo um gatilho ou alerta antes de mandá-lo para a fila dead-letter |
 | `protect_breakglass_roles` | `true` | SCP na organização que impede qualquer um, exceto o StackSet, de alterar as roles de break-glass |
 | `delete_root_credentials` | `false` | O Nível 3 apaga as credenciais de root das contas membro. O Unlock não desfaz. Ajuste nos dois módulos. |
 | `memory_capture_document` | `""` | Documento SSM executado nas instâncias antes do isolamento; vazio significa capturar memória à mão |

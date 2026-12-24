@@ -232,6 +232,28 @@ variable "lambda_runtime" {
   default     = "python3.12"
 }
 
+variable "event_retry_max_age_seconds" {
+  description = "How long EventBridge keeps retrying a trigger or an alert before sending it to the dead-letter queue."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.event_retry_max_age_seconds >= 60 && var.event_retry_max_age_seconds <= 86400
+    error_message = "Must be between 60 and 86400 seconds."
+  }
+}
+
+variable "event_retry_attempts" {
+  description = "Retries EventBridge makes for a trigger or an alert before sending it to the dead-letter queue."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.event_retry_attempts >= 0 && var.event_retry_attempts <= 185
+    error_message = "Must be between 0 and 185."
+  }
+}
+
 variable "tags" {
   description = "Tags added to every resource."
   type        = map(string)

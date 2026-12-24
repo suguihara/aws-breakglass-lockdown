@@ -162,7 +162,7 @@ The code passes its unit tests but has not been run against a real organization 
 
 ## Standby cost
 
-Deployed and idle, waiting for an incident, the automation costs USD 1.00 a month in one account: the KMS key is the only fixed charge. With yearly rotation on, the key goes to USD 2.00 in the second year and stops at a USD 3.00 cap from the third year on. Prices are in USD for us-east-1, before tax, taken from the AWS Price List API on December 23, 2026.
+Deployed and idle, waiting for an incident, the automation costs USD 1.40 a month in one account: the KMS key and four CloudWatch alarms are the only fixed charges. With yearly rotation on, the key adds USD 1.00 in the second year and another USD 1.00 in the third, for a cap of USD 3.40. Prices are in USD for us-east-1, before tax, taken from the AWS Price List API on December 23, 2026.
 
 | Service | What is deployed | Unit price (us-east-1) | Standby (USD/month) |
 | --- | --- | --- | --- |
@@ -173,10 +173,12 @@ Deployed and idle, waiting for an incident, the automation costs USD 1.00 a mont
 | [AWS Step Functions](https://aws.amazon.com/step-functions/pricing/) | 2 Standard state machines (Lockdown and Unlock) | USD 0.025 per 1,000 state transitions | 0.00 |
 | [Amazon API Gateway](https://aws.amazon.com/api-gateway/pricing/) | 1 HTTP API for approvals | USD 1.00 per million requests | 0.00 |
 | [Amazon SNS](https://aws.amazon.com/sns/pricing/) | 2 topics with email subscriptions | 1,000 emails a month free, then USD 2.00 per 100,000 | 0.00 |
-| [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 2 rules on the default bus in the home Region, plus 2 in each extra Region | AWS service events ingested: free; delivery to another account: USD 1.00 per million | 0.00 (charged only when an event matches) |
+| [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 3 rules on the default bus in the home Region (GuardDuty trigger, break-glass use, failed executions), plus 2 in each extra Region | AWS service events ingested: free; delivery to another account: USD 1.00 per million | 0.00 (charged only when an event matches) |
 | [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 5 log groups (2 Lambda functions, 2 state machines, API) | USD 0.50 per GB ingested; USD 0.03 per GB-month stored | 0.00 |
+| [Amazon CloudWatch alarms](https://aws.amazon.com/cloudwatch/pricing/) | 4 alarms that page when the automation itself fails | USD 0.10 per alarm metric per month | 0.40 |
+| [Amazon SQS](https://aws.amazon.com/sqs/pricing/) | 1 dead-letter queue for EventBridge targets, plus 1 in each extra Region | 1 million requests a month free, then USD 0.40 per million | 0.00 (empty) |
 | AWS Organizations, SCPs, StackSets and IAM | Quarantine OU, 2 SCPs, the StackSet with the member-account roles, roles and policies | No charge | 0.00 |
-| **Standby total** |  |  | **1.00 in year 1 · 3.00 at the cap** |
+| **Standby total** |  |  | **1.40 in year 1 · 3.40 at the cap** |
 
 A real incident costs cents in these same services, since executions, invocations and writes are billed per use. What grows is the amount of evidence kept in S3.
 

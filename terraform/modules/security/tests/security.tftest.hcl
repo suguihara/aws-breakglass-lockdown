@@ -48,6 +48,12 @@ mock_provider "aws" {
       invoke_arn = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:111111111111:function:breakglass-approval/invocations"
     }
   }
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:us-east-1:111111111111:breakglass-events-dlq"
+      id  = "https://sqs.us-east-1.amazonaws.com/111111111111/breakglass-events-dlq"
+    }
+  }
   mock_resource "aws_apigatewayv2_stage" {
     defaults = { invoke_url = "https://abc123.execute-api.us-east-1.amazonaws.com/" }
   }
@@ -118,6 +124,24 @@ run "defaults" {
     condition     = aws_s3_bucket_object_lock_configuration.evidence.rule[0].default_retention[0].mode == "GOVERNANCE"
     error_message = "Evidence must be locked by default."
   }
+
+  assert {
+    condition = alltrue([
+      for t in [aws_cloudwatch_event_target.guardduty, aws_cloudwatch_event_target.breakglass_use, aws_cloudwatch_event_target.execution_status] :
+      t.dead_letter_config[0].arn == aws_sqs_queue.events_dlq.arn && t.retry_policy[0].maximum_event_age_in_seconds == 3600
+    ])
+    error_message = "Every EventBridge target must retry and keep what it could not deliver in the dead-letter queue."
+  }
+
+  assert {
+    condition     = toset(jsondecode(aws_cloudwatch_event_rule.execution_status.event_pattern).detail.status) == toset(["FAILED", "TIMED_OUT", "ABORTED"])
+    error_message = "Failed, timed-out and aborted executions must page the escalation topic."
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.self) == 4 && alltrue([for a in aws_cloudwatch_metric_alarm.self : contains(a.alarm_actions, aws_sns_topic.escalation.arn)])
+    error_message = "The four self-monitoring alarms must notify the escalation topic."
+  }
 }
 
 run "auto_trigger_off" {
@@ -151,4 +175,14 @@ run "needs_breakglass_principal" {
   }
 
   expect_failures = [var.breakglass_trusted_principal_arns]
+}
+
+run "rejects_bad_retry" {
+  command = plan
+
+  variables {
+    event_retry_max_age_seconds = 30
+  }
+
+  expect_failures = [var.event_retry_max_age_seconds]
 }
