@@ -4,10 +4,11 @@
 Usage:
     python3 tools/gen_drawio.py --lang en    --out diagrams/en/breakglass-lockdown-aws.drawio    --html build/en
     python3 tools/gen_drawio.py --lang pt-BR --out diagrams/pt-BR/breakglass-lockdown-aws.drawio --html build/pt-BR
+    python3 tools/gen_drawio.py --lang es    --out diagrams/es/breakglass-lockdown-aws.drawio    --html build/es
 
 --html writes one HTML file per page (rendered by the diagrams.net viewer) so
 tools/render_png.sh can screenshot them to PNG. Labels are written in Portuguese
-and translated through tools/i18n_en.json for --lang en.
+and translated through tools/i18n_en.json (--lang en) and tools/i18n_es.json (--lang es).
 """
 import argparse
 import html
@@ -15,22 +16,23 @@ import json
 import os
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--lang", choices=["en", "pt-BR"], default="en")
+ap.add_argument("--lang", choices=["en", "pt-BR", "es"], default="en")
 ap.add_argument("--out", required=True, help="path of the .drawio file to write")
 ap.add_argument("--html", help="folder for per-page HTML files used to render PNGs")
 ARGS = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
 EN = json.load(open(os.path.join(HERE, "i18n_en.json"), encoding="utf-8"))
+TABLE = {} if ARGS.lang == "pt-BR" else json.load(open(os.path.join(HERE, f"i18n_{ARGS.lang}.json"), encoding="utf-8"))
 MISSING = set()
 
 
 def T(label):
-    """Translate a final (HTML) label when --lang en."""
-    if ARGS.lang != "en" or not label:
+    """Translate a final (HTML) label for --lang en or es."""
+    if ARGS.lang == "pt-BR" or not label:
         return label
-    if label in EN:
-        return EN[label]
-    if any(ord(ch) > 127 for ch in label):
+    if label in TABLE:
+        return TABLE[label]
+    if label in EN or any(ord(ch) > 127 for ch in label):
         MISSING.add(label)
     return label
 

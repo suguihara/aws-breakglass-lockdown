@@ -1,6 +1,8 @@
 # Terraform implementation
 
-[Português (Brasil)](README.pt-BR.md)
+**Language:** English (reference version) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
+
+English is the reference version. The Portuguese and Spanish files are translations of it; if they differ, the English text wins.
 
 This folder deploys the break-glass and lockdown automation described in the [main README](../README.md). Read the [limits](#limits) before you deploy it, and test it in a non-production organization first.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates the .drawio files and the PNG exports for both languages.
+# Regenerates the .drawio files and the PNG exports for the three languages.
 #
 # Needs Python 3 and Google Chrome (or Chromium). Set CHROME to the browser
 # binary if it is not in the default macOS location. PNGs are rendered by the
@@ -34,4 +34,5 @@ render() {
 
 render en    01-architecture 02-tiered-flow 03-rollback-flow
 render pt-BR 01-arquitetura  02-fluxo-niveis 03-fluxo-reversao
+render es    01-arquitectura 02-flujo-por-niveles 03-flujo-de-reversion
 echo "done: $(ls "$ROOT"/diagrams/*/png/*.png | wc -l | tr -d ' ') PNGs"

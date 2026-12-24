@@ -1,6 +1,8 @@
 # Implementação em Terraform
 
-[English](README.md)
+**Idioma:** [English](README.md) (versão de referência) · Português (Brasil) · [Español](README.es.md)
+
+A versão de referência é a em inglês. Este arquivo é uma tradução; se houver diferença, vale o texto em inglês.
 
 Esta pasta implanta a automação de break-glass e lockdown descrita no [README principal](../README.pt-BR.md). Leia os [limites](#limites) antes de implantar e teste primeiro numa organização que não seja de produção.
 

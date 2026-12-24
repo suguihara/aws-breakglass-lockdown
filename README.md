@@ -1,6 +1,8 @@
 # AWS account break-glass and lockdown
 
-[Português (Brasil)](README.pt-BR.md)
+**Language:** English (reference version) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
+
+English is the reference version of this repository. The Portuguese and Spanish files are translations of it; if they differ, the English text wins.
 
 A reference architecture for automating the first-day response to a suspected security event in AWS. One trigger preserves evidence, opens a case with AWS and contains the affected accounts in three tiers, from diagnosis to a full account lockdown, with human approval before anything disruptive.
 
@@ -18,7 +20,9 @@ It turns the guidance in the AWS Security Blog post [What to do when you suspect
 - [Break-glass identity, approvals and out-of-band channel](#break-glass-identity-approvals-and-out-of-band-channel)
 - [Limits and manual steps](#limits-and-manual-steps)
 - [Implementation](#implementation)
+- [Standby cost](#standby-cost)
 - [Diagrams and tooling](#diagrams-and-tooling)
+- [Planned](#planned)
 - [License](#license)
 
 ## Design principles
@@ -156,15 +160,49 @@ The [`terraform/`](terraform/README.md) folder deploys this design: a security m
 
 The code passes its unit tests but has not been run against a real organization by the authors yet. Review it and test it in a non-production organization first.
 
+## Standby cost
+
+Deployed and idle, waiting for an incident, the automation costs USD 1.00 a month in one account: the KMS key is the only fixed charge. With yearly rotation on, the key goes to USD 2.00 in the second year and stops at a USD 3.00 cap from the third year on. Prices are in USD for us-east-1, before tax, taken from the AWS Price List API on December 23, 2026.
+
+| Service | What is deployed | Unit price (us-east-1) | Standby (USD/month) |
+| --- | --- | --- | --- |
+| [AWS KMS](https://aws.amazon.com/kms/pricing/) | 1 customer managed key with automatic rotation | USD 1.00 per key per month; +USD 1.00 for the 1st and the 2nd rotation; USD 0.03 per 10,000 requests (20,000 free a month) | 1.00 in year 1 · 2.00 in year 2 · 3.00 from year 3 |
+| [Amazon DynamoDB](https://aws.amazon.com/dynamodb/pricing/on-demand/) | 1 on-demand table with PITR | USD 0.625 per million writes; USD 0.125 per million reads; USD 0.25 per GB-month above 25 GB; PITR USD 0.20 per GB-month | 0.00 (a few KB) |
+| [Amazon S3](https://aws.amazon.com/s3/pricing/) | 1 evidence bucket with versioning and Object Lock | USD 0.023 per GB-month; USD 0.005 per 1,000 PUT requests | 0.00 (empty) |
+| [AWS Lambda](https://aws.amazon.com/lambda/pricing/) | 2 functions | USD 0.20 per million requests; USD 0.0000166667 per GB-second | 0.00 |
+| [AWS Step Functions](https://aws.amazon.com/step-functions/pricing/) | 2 Standard state machines (Lockdown and Unlock) | USD 0.025 per 1,000 state transitions | 0.00 |
+| [Amazon API Gateway](https://aws.amazon.com/api-gateway/pricing/) | 1 HTTP API for approvals | USD 1.00 per million requests | 0.00 |
+| [Amazon SNS](https://aws.amazon.com/sns/pricing/) | 2 topics with email subscriptions | 1,000 emails a month free, then USD 2.00 per 100,000 | 0.00 |
+| [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 2 rules on the default bus in the home Region, plus 2 in each extra Region | AWS service events ingested: free; delivery to another account: USD 1.00 per million | 0.00 (charged only when an event matches) |
+| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 4 log groups (Lambda, Step Functions, API) | USD 0.50 per GB ingested; USD 0.03 per GB-month stored | 0.00 |
+| AWS Organizations, SCPs, StackSets and IAM | Quarantine OU, 2 SCPs, the StackSet with the member-account roles, roles and policies | No charge | 0.00 |
+| **Standby total** |  |  | **1.00 in year 1 · 3.00 at the cap** |
+
+A real incident costs cents in these same services, since executions, invocations and writes are billed per use. What grows is the amount of evidence kept in S3.
+
+The prerequisites are left out of the total, because their price depends on each account's volume and most are usually on already:
+
+| Prerequisite | Unit price (us-east-1) | Note |
+| --- | --- | --- |
+| [Amazon GuardDuty](https://aws.amazon.com/guardduty/pricing/) | USD 4.00 per million CloudTrail events analyzed; USD 1.00 per GB of VPC Flow Logs and DNS logs for the first 500 GB | 30-day free trial per account; opt-in protection plans are billed separately |
+| [AWS CloudTrail](https://aws.amazon.com/cloudtrail/pricing/) | First copy of management events free; extra copies USD 2.00 per 100,000; data events USD 0.10 per 100,000 | The organization trail is usually the first copy |
+| VPC Flow Logs | USD 0.25 per GB delivered to S3 for the first 10 TB | Plus storage in the Log Archive account |
+| [AWS Security Hub CSPM](https://aws.amazon.com/security-hub/pricing/) | USD 0.001 per check for the first 100,000 per account and Region | 30-day free trial |
+| [AWS Config](https://aws.amazon.com/config/pricing/) | USD 0.003 per configuration item; USD 0.001 per rule evaluation for the first 100,000 | Grows with the number of resources that change |
+| [AWS Security Incident Response](https://aws.amazon.com/security-incident-response/pricing/) | First 10,000 findings a month free; then USD 0.000676 per finding | Included with Enterprise Support and Unified Operations |
+
+Price sources: the [AWS Price List API](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/index.json) (us-east-1 files published December 10 to 17, 2026) and the pricing page linked from each service. Use the [AWS Pricing Calculator](https://calculator.aws/) for other Regions.
+
 ## Diagrams and tooling
 
 | Path | What it is |
 | --- | --- |
 | `diagrams/en/breakglass-lockdown-aws.drawio` | Editable diagrams in English (3 pages), open with [draw.io](https://www.drawio.com/) |
 | `diagrams/pt-BR/breakglass-lockdown-aws.drawio` | The same diagrams in Brazilian Portuguese |
+| `diagrams/es/breakglass-lockdown-aws.drawio` | The same diagrams in Spanish |
 | `diagrams/*/png/` | PNG exports of each page |
-| `tools/gen_drawio.py` | Generates the `.drawio` files from code; labels are translated through `tools/i18n_en.json` |
-| `tools/build.sh` | Regenerates the `.drawio` files and PNGs for both languages with headless Chrome |
+| `tools/gen_drawio.py` | Generates the `.drawio` files from code; labels are written in Portuguese and translated through `tools/i18n_en.json` and `tools/i18n_es.json` |
+| `tools/build.sh` | Regenerates the `.drawio` files and PNGs for the three languages with headless Chrome |
 
 To edit a diagram, either open the `.drawio` file in draw.io and export the PNGs from there, or change `tools/gen_drawio.py` and run `tools/build.sh`. Running the script overwrites manual edits to the `.drawio` files.
 

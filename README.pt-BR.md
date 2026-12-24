@@ -1,6 +1,8 @@
 # Break-glass e lockdown de contas AWS
 
-[English](README.md)
+**Idioma:** [English](README.md) (versão de referência) · Português (Brasil) · [Español](README.es.md)
+
+A versão de referência deste repositório é a em inglês. Este arquivo é uma tradução; se houver diferença, vale o texto em inglês.
 
 Uma arquitetura de referência para automatizar a resposta do primeiro dia a um possível evento de segurança na AWS. Um único disparo preserva evidências, abre o caso com a AWS e contém as contas afetadas em três níveis, do diagnóstico ao lockdown total da conta, com aprovação humana antes de qualquer ação que interrompa a operação.
 
@@ -17,8 +19,10 @@ O projeto transforma as orientações do post do AWS Security Blog [What to do w
 - [Pré-requisitos](#pré-requisitos)
 - [Identidade de break-glass, aprovações e canal fora de banda](#identidade-de-break-glass-aprovações-e-canal-fora-de-banda)
 - [Limitações e passos manuais](#limitações-e-passos-manuais)
-- [Diagramas e ferramentas](#diagramas-e-ferramentas)
 - [Implementação](#implementação)
+- [Custo em standby](#custo-em-standby)
+- [Diagramas e ferramentas](#diagramas-e-ferramentas)
+- [Próximos passos](#próximos-passos)
 - [Licença](#licença)
 
 ## Princípios de design
@@ -150,15 +154,55 @@ O lockdown reduz o dano, mas não substitui a investigação nem as decisões de
 - **Rotação de segredos, causa raiz e comunicação:** ficam com o time, mesmo com as roles de contenção do AWS Security Incident Response implantadas.
 - **Fim do incidente:** só após um período sem atividade das identidades e IPs do atacante, sem novos findings, e com as detecções mantidas ligadas.
 
+## Implementação
+
+A pasta [`terraform/`](terraform/README.pt-BR.md) implanta este desenho: um módulo de segurança (state machines, Lambda, API de aprovação, estado, evidências e alarmes), um módulo de gerenciamento (OU Quarantine, SCP, role de quarentena e as roles das contas membro via StackSet) e um encaminhador por região. O código das Lambdas fica em [`lambda/`](lambda/breakglass), os testes em [`tests/`](tests) e os pedidos de exemplo em [`examples/requests/`](examples/requests). A contenção chama as APIs da AWS diretamente e registra cada valor original, para a state machine de Unlock conseguir restaurá-lo.
+
+O código passa nos testes unitários, mas os autores ainda não o executaram numa organização real. Revise e teste primeiro numa organização não produtiva.
+
+## Custo em standby
+
+Implantada e parada, à espera de um incidente, a automação custa US$ 1,00 por mês numa conta: só a chave KMS tem preço fixo. Com a rotação anual ligada, a chave sobe para US$ 2,00 no segundo ano e para no teto de US$ 3,00 a partir do terceiro. Valores em USD, região us-east-1, sem impostos, consultados na Price List API da AWS em 23/12/2026.
+
+| Serviço | O que fica implantado | Preço unitário (us-east-1) | Standby (US$/mês) |
+| --- | --- | --- | --- |
+| [AWS KMS](https://aws.amazon.com/kms/pricing/) | 1 chave gerenciada pelo cliente, com rotação automática | US$ 1,00 por chave/mês; +US$ 1,00 na 1ª e na 2ª rotação; US$ 0,03 por 10 mil requisições (20 mil grátis/mês) | 1,00 no ano 1 · 2,00 no ano 2 · 3,00 do ano 3 em diante |
+| [Amazon DynamoDB](https://aws.amazon.com/dynamodb/pricing/on-demand/) | 1 tabela on-demand com PITR | US$ 0,625 por milhão de gravações; US$ 0,125 por milhão de leituras; US$ 0,25/GB-mês acima de 25 GB; PITR US$ 0,20/GB-mês | 0,00 (poucos KB) |
+| [Amazon S3](https://aws.amazon.com/s3/pricing/) | 1 bucket de evidências com versionamento e Object Lock | US$ 0,023/GB-mês; US$ 0,005 por mil PUT | 0,00 (vazio) |
+| [AWS Lambda](https://aws.amazon.com/lambda/pricing/) | 2 funções | US$ 0,20 por milhão de requisições; US$ 0,0000166667 por GB-segundo | 0,00 |
+| [AWS Step Functions](https://aws.amazon.com/step-functions/pricing/) | 2 máquinas de estado Standard (Lockdown e Unlock) | US$ 0,025 por mil transições de estado | 0,00 |
+| [Amazon API Gateway](https://aws.amazon.com/api-gateway/pricing/) | 1 HTTP API de aprovação | US$ 1,00 por milhão de requisições | 0,00 |
+| [Amazon SNS](https://aws.amazon.com/sns/pricing/) | 2 tópicos com assinatura de e-mail | 1.000 e-mails/mês grátis, depois US$ 2,00 por 100 mil | 0,00 |
+| [Amazon EventBridge](https://aws.amazon.com/eventbridge/pricing/) | 2 regras no barramento padrão da região principal, mais 2 em cada região extra | eventos de serviços AWS ingeridos: grátis; entrega a outra conta: US$ 1,00 por milhão | 0,00 (só cobra quando um evento casa) |
+| [Amazon CloudWatch Logs](https://aws.amazon.com/cloudwatch/pricing/) | 4 grupos de log (Lambda, Step Functions, API) | US$ 0,50/GB ingerido; US$ 0,03/GB-mês armazenado | 0,00 |
+| AWS Organizations, SCPs, StackSets e IAM | OU de quarentena, 2 SCPs, StackSet das roles nas contas membro, roles e políticas | sem cobrança | 0,00 |
+| **Total em standby** |  |  | **1,00 no ano 1 · 3,00 no teto** |
+
+Um incidente real custa centavos nesses mesmos serviços: execuções, invocações e gravações são cobradas por uso. O que cresce é o volume de evidências guardadas no S3.
+
+Os pré-requisitos ficam fora do total, porque o preço depende do volume de cada conta e a maioria já costuma estar ligada:
+
+| Pré-requisito | Preço unitário (us-east-1) | Observação |
+| --- | --- | --- |
+| [Amazon GuardDuty](https://aws.amazon.com/guardduty/pricing/) | US$ 4,00 por milhão de eventos do CloudTrail analisados; US$ 1,00/GB de VPC Flow Logs e DNS nos primeiros 500 GB | 30 dias grátis por conta; planos opt-in cobram à parte |
+| [AWS CloudTrail](https://aws.amazon.com/cloudtrail/pricing/) | primeira cópia dos eventos de gerenciamento grátis; cópias extras US$ 2,00 por 100 mil; eventos de dados US$ 0,10 por 100 mil | a trilha de organização costuma ser a primeira cópia |
+| VPC Flow Logs | US$ 0,25/GB entregue no S3 nos primeiros 10 TB | mais o armazenamento na conta Log Archive |
+| [AWS Security Hub CSPM](https://aws.amazon.com/security-hub/pricing/) | US$ 0,001 por verificação nas primeiras 100 mil por conta e região | 30 dias grátis |
+| [AWS Config](https://aws.amazon.com/config/pricing/) | US$ 0,003 por item de configuração; US$ 0,001 por avaliação de regra nas primeiras 100 mil | cresce com a quantidade de recursos alterados |
+| [AWS Security Incident Response](https://aws.amazon.com/security-incident-response/pricing/) | primeiros 10 mil achados/mês grátis; depois US$ 0,000676 por achado | incluso no Enterprise Support e no Unified Operations |
+
+Fontes dos preços: [Price List API da AWS](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/index.json) (arquivos us-east-1 publicados entre 10 e 17/12/2026) e a página de preço linkada em cada serviço. Para outras regiões, use o [AWS Pricing Calculator](https://calculator.aws/).
+
 ## Diagramas e ferramentas
 
 | Caminho | O que é |
 | --- | --- |
 | `diagrams/pt-BR/breakglass-lockdown-aws.drawio` | Diagramas editáveis em português (3 páginas), abrir no [draw.io](https://www.drawio.com/) |
 | `diagrams/en/breakglass-lockdown-aws.drawio` | Os mesmos diagramas em inglês |
+| `diagrams/es/breakglass-lockdown-aws.drawio` | Os mesmos diagramas em espanhol |
 | `diagrams/*/png/` | PNG de cada página |
-| `tools/gen_drawio.py` | Gera os `.drawio` a partir de código; os textos em inglês vêm de `tools/i18n_en.json` |
-| `tools/build.sh` | Regera os `.drawio` e os PNGs dos dois idiomas com o Chrome headless |
+| `tools/gen_drawio.py` | Gera os `.drawio` a partir de código; os textos são escritos em português e traduzidos por `tools/i18n_en.json` e `tools/i18n_es.json` |
+| `tools/build.sh` | Regera os `.drawio` e os PNGs dos três idiomas com o Chrome headless |
 
 Para editar um diagrama, abra o `.drawio` no draw.io e exporte os PNGs por lá, ou altere `tools/gen_drawio.py` e rode `tools/build.sh`. Rodar o script sobrescreve edições manuais nos `.drawio`.
 
@@ -170,12 +214,6 @@ Para editar um diagrama, abra o `.drawio` no draw.io e exporte os PNGs por lá, 
 - [ ] Integração com IdPs externos (Okta, Microsoft Entra ID)
 
 Contribuições e issues são bem-vindas.
-
-## Implementação
-
-A pasta [`terraform/`](terraform/README.pt-BR.md) implanta este desenho: um módulo de segurança (state machines, Lambda, API de aprovação, estado, evidências e alarmes), um módulo de gerenciamento (OU Quarantine, SCP, role de quarentena e as roles das contas membro via StackSet) e um encaminhador por região. O código das Lambdas fica em [`lambda/`](lambda/breakglass), os testes em [`tests/`](tests) e os pedidos de exemplo em [`examples/requests/`](examples/requests). A contenção chama as APIs da AWS diretamente e registra cada valor original, para a state machine de Unlock conseguir restaurá-lo.
-
-O código passa nos testes unitários, mas os autores ainda não o executaram numa organização real. Revise e teste primeiro numa organização não produtiva.
 
 ## Licença
 
