@@ -4,7 +4,7 @@
 
 Uma arquitetura de referência para automatizar a resposta do primeiro dia a um possível evento de segurança na AWS. Um único disparo preserva evidências, abre o caso com a AWS e contém as contas afetadas em três níveis, do diagnóstico ao lockdown total da conta, com aprovação humana antes de qualquer ação que interrompa a operação.
 
-O projeto transforma as orientações do post do AWS Security Blog [What to do when you suspect a security event in your AWS account](https://aws.amazon.com/blogs/security/what-to-do-when-you-suspect-a-security-event-in-your-aws-account/) (Derek Ramirez e Rovan Omar, 16/dez/2026) em um desenho implementável. Este repositório traz o desenho e os diagramas; ainda não traz código para implantar.
+O projeto transforma as orientações do post do AWS Security Blog [What to do when you suspect a security event in your AWS account](https://aws.amazon.com/blogs/security/what-to-do-when-you-suspect-a-security-event-in-your-aws-account/) (Derek Ramirez e Rovan Omar, 16/dez/2026) em um desenho implementável. Este repositório traz o desenho, os diagramas e uma [implementação em Terraform](terraform/README.pt-BR.md) com o código das Lambdas e testes.
 
 > **Aviso.** Este é um projeto independente da comunidade. Não tem vínculo com a Amazon Web Services nem foi revisado ou endossado por ela. Teste tudo em uma conta não produtiva antes de depender disso, e mantenha o AWS Support ou o AWS Security Incident Response como primeiro contato em um incidente real.
 
@@ -18,6 +18,7 @@ O projeto transforma as orientações do post do AWS Security Blog [What to do w
 - [Identidade de break-glass, aprovações e canal fora de banda](#identidade-de-break-glass-aprovações-e-canal-fora-de-banda)
 - [Limitações e passos manuais](#limitações-e-passos-manuais)
 - [Diagramas e ferramentas](#diagramas-e-ferramentas)
+- [Implementação](#implementação)
 - [Licença](#licença)
 
 ## Princípios de design
@@ -39,11 +40,11 @@ A orquestração fica na conta de segurança e age nas demais contas por roles c
 
 | Conta | Componentes | Papel no break-glass |
 | --- | --- | --- |
-| Segurança (delegated admin) | GuardDuty, Security Hub CSPM, EventBridge, Step Functions Lockdown e Unlock, Lambda, DynamoDB, S3 de evidências com Object Lock, aprovação via Amazon Q in chat, CloudTrail Lake ou Athena, Cost Explorer | Detecta, orquestra, aprova, registra estado e guarda evidências |
+| Segurança (delegated admin) | GuardDuty, Security Hub CSPM, EventBridge, Step Functions Lockdown e Unlock, Lambda, DynamoDB, S3 de evidências com Object Lock, notificações SNS e API de aprovação assinada com IAM, CloudTrail Lake ou Athena, Cost Explorer | Detecta, orquestra, aprova, registra estado e guarda evidências |
 | Gerenciamento | Organizations (OUs, SCPs, root centralizado) e `OrgQuarantineRole` | Executa o Nível 3: move a conta para a OU Quarantine e aplica SCPs |
 | Log Archive | Trail de organização, VPC Flow Logs, AWS Config | Guarda os logs de todas as contas fora do alcance do atacante |
-| Workload (Prod e Dev) | `ContainmentRole` e runbooks `AWSSupport-Contain*` do SSM Automation | Recebe a contenção dos Níveis 1 e 2 em EC2, IAM, S3, KMS e rede |
-| OU Quarantine | SCP que nega tudo, exceto `BreakGlass-IR` e as roles do Security Incident Response | Isola a conta afetada no Nível 3 |
+| Workload (Prod e Dev) | `BreakGlassContainmentRole` e `BreakGlass-IR`, criadas por StackSet | Recebe a contenção dos Níveis 1 e 2 em EC2, IAM, S3, KMS e rede |
+| OU Quarantine | SCP que nega tudo, exceto `BreakGlass-IR`, a role de contenção e as roles do Security Incident Response que você incluir pelo nome exato | Isola a conta afetada no Nível 3 |
 
 Os números no desenho seguem a ordem do fluxo: 1 e 2 são os disparos (automático e manual), 3 a aprovação, 4 a execução, 5 o caso com a AWS, 6 a contenção nas contas de workload e 7 a quarentena pela conta de gerenciamento.
 
@@ -56,8 +57,8 @@ Cada nível só começa depois da aprovação dele. O Nível 1 roda sempre, sem 
 | Nível | Objetivo | Aprovação | Ações principais |
 | --- | --- | --- | --- |
 | 1 | Preservar e diagnosticar | Nenhuma; roda no disparo | Caso no Security Incident Response, checagem de logging, evidências, credential report, Cost Explorer, KMS |
-| 2 | Conter alvos específicos | 1 aprovador | Captura de memória, runbooks `AWSSupport-Contain*` com `DryRun=false`, keys desativadas e deny-all, sessões revogadas, network ACL |
-| 3 | Lockdown da conta | 2 aprovadores de áreas diferentes | OU Quarantine com SCP deny, SCP de root e remoção das credenciais de root, revogação de todas as sessões |
+| 2 | Conter alvos específicos | 1 aprovador | Captura de memória, keys desativadas e deny-all, sessões revogadas, instâncias isoladas por security group, network ACL, S3 Block Public Access |
+| 3 | Lockdown da conta | 2 aprovadores de áreas diferentes | Revogação das sessões de todas as roles, remoção opcional das credenciais de root, OU Quarantine com SCP deny |
 
 Um finding de alta severidade só inicia o Nível 1. Um responder usando a role de break-glass pode pedir o nível desejado. Os passos manuais (senha do root, IdP, segredos e comunicação) correm em paralelo desde o início.
 
@@ -74,22 +75,25 @@ Exemplo de SCP de quarentena:
     "Condition": {
       "ArnNotLike": {
         "aws:PrincipalArn": [
-          "arn:aws:iam::*:role/BreakGlass-IR",
-          "arn:aws:iam::*:role/AWSSecurityIncidentResponse*"
+          "arn:aws:iam::*:role/breakglass/BreakGlass-IR",
+          "arn:aws:iam::*:role/breakglass/BreakGlassContainmentRole"
         ]
-      }
+      },
+      "Null": { "aws:AssumedRoot": "true" }
     }
   }]
 }
 ```
 
-Confira os nomes exatos das roles que o AWS Security Incident Response cria nas suas contas antes de usar a lista de exceções.
+A condição `Null` mantém funcionando as sessões de root abertas pelo acesso root centralizado (`sts:AssumeRoot`), para ainda ser possível remover as credenciais de root de uma conta em quarentena. As roles isentas ficam num caminho IAM próprio, e uma segunda SCP impede qualquer um, exceto o StackSet, de alterá-las; assim o atacante não consegue editar a relação de confiança delas nem criar uma role parecida que passe pela exceção. Para deixar passar também as roles do AWS Security Incident Response, inclua os nomes exatos delas nas suas contas, não um curinga.
 
 ## Fluxo de reversão
 
 ![Fluxo de reversão](diagrams/pt-BR/png/03-fluxo-reversao.png)
 
 A reversão também exige duas aprovações e devolve o acesso em cinco etapas, com aprovação entre elas, só depois de confirmadas as pré-condições.
+
+A implementação em Terraform automatiza as etapas de OU, rede e IAM, cada uma com sua aprovação; reconstruir, emitir credenciais novas e apagar as chaves antigas ficam com o seu time.
 
 As pré-condições são: causa raiz e porta de entrada conhecidas, backdoors removidos, um período sem atividade das identidades e IPs do atacante, e nenhum finding novo no GuardDuty nem no IAM Access Analyzer. As chaves antigas nunca são reativadas: o retorno usa credenciais novas, e as antigas só são apagadas depois de guardada a evidência.
 
@@ -110,7 +114,7 @@ Os itens 1 a 11 vêm da lista de itens básicos do post da AWS; os itens 12 a 14
 | 9 | AWS Budgets e Cost Anomaly Detection | Gasto inesperado (EC2, Bedrock) | Todas as contas |
 | 10 | AWS Backup com Vault Lock e testes de restore | Ponto de recuperação limpo | Contas com dados críticos |
 | 11 | Log de invocação do Bedrock | Prompts e respostas em caso de abuso; vem desligado | Contas que usam Bedrock |
-| 12 | Roles de contenção e de execução do SSM via StackSets | A orquestração age em cada conta | Todas as contas membro |
+| 12 | Roles de contenção e de break-glass via StackSet | A orquestração age em cada conta | Todas as contas membro |
 | 13 | AWS Config | Registro da configuração antes de cada mudança | Todas as contas |
 | 14 | CloudTrail Lake ou Athena | Consultas rápidas durante o incidente | Conta de segurança |
 
@@ -122,8 +126,8 @@ A identidade de break-glass precisa funcionar justamente quando o SSO e o IdP co
 
 - **Role `BreakGlass-IR` em cada conta:** só pode ser assumida a partir da conta de segurança, com MFA, e fica fora da SCP de quarentena pela condição `aws:PrincipalArn`.
 - **Acesso inicial sem IdP:** um usuário IAM de emergência na conta de segurança, com MFA de hardware e credenciais guardadas em cofre físico ou de dupla custódia. É a única exceção à SCP que bloqueia novos usuários IAM.
-- **Alarme em todo uso:** uma regra do EventBridge sobre `AssumeRole` da role de break-glass e sobre login do usuário de emergência aciona o plantão na hora.
-- **Aprovações:** a Step Functions pausa com `waitForTaskToken` e envia o pedido ao Slack ou Teams pelo Amazon Q Developer in chat applications. O Nível 2 pede um aprovador; o Nível 3 pede dois, de áreas diferentes. Sem resposta no prazo, o fluxo escala para o próximo da lista e nunca avança sozinho.
+- **Alarme em todo uso:** uma regra do EventBridge sobre `AssumeRole` da role de break-glass aciona o plantão na hora. `AssumeRole` é um evento somente leitura do CloudTrail, então a regra precisa receber eventos de gerenciamento somente leitura. Crie também um alarme de login do usuário de emergência.
+- **Aprovações:** a Step Functions pausa com `waitForTaskToken` e publica o pedido no SNS (e-mail, ou Slack e Teams pelo Amazon Q Developer in chat applications). Os aprovadores respondem com uma requisição assinada com IAM, e cada identidade conta uma vez. O Nível 2 pede um aprovador; o Nível 3 pede dois, de preferência de áreas diferentes. Sem resposta no prazo, o pedido escala e nunca avança sozinho.
 - **Canal fora de banda:** sala de crise e chat que não dependem do e-mail nem do SSO corporativo, definidos antes do incidente.
 
 Decisões a fechar antes do primeiro uso, como recomenda o post da AWS:
@@ -160,11 +164,19 @@ Para editar um diagrama, abra o `.drawio` no draw.io e exporte os PNGs por lá, 
 
 ## Próximos passos
 
-- [ ] Infraestrutura como código: state machines, funções Lambda, roles via StackSets e SCPs
-- [ ] Plano de testes para uma organização não produtiva
+- [x] Infraestrutura como código: state machines, funções Lambda, roles via StackSets e SCPs
+- [ ] Plano de testes e execução numa organização não produtiva
+- [ ] Exemplo de documento de captura de memória
+- [ ] Integração com IdPs externos (Okta, Microsoft Entra ID)
 
 Contribuições e issues são bem-vindas.
 
+## Implementação
+
+A pasta [`terraform/`](terraform/README.pt-BR.md) implanta este desenho: um módulo de segurança (state machines, Lambda, API de aprovação, estado, evidências e alarmes), um módulo de gerenciamento (OU Quarantine, SCP, role de quarentena e as roles das contas membro via StackSet) e um encaminhador por região. O código das Lambdas fica em [`lambda/`](lambda/breakglass), os testes em [`tests/`](tests) e os pedidos de exemplo em [`examples/requests/`](examples/requests). A contenção chama as APIs da AWS diretamente e registra cada valor original, para a state machine de Unlock conseguir restaurá-lo.
+
+O código passa nos testes unitários, mas os autores ainda não o executaram numa organização real. Revise e teste primeiro numa organização não produtiva.
+
 ## Licença
 
-A documentação e os diagramas estão sob [CC BY 4.0](LICENSE-docs). O código em `tools/` está sob a [licença MIT](LICENSE). Os ícones de serviços AWS nos diagramas vêm do conjunto AWS Architecture Icons incluído no draw.io e seguem os termos da AWS.
+A documentação e os diagramas estão sob [CC BY 4.0](LICENSE-docs). O código em `lambda/`, `terraform/`, `tests/` e `tools/` está sob a [licença MIT](LICENSE). Os ícones de serviços AWS nos diagramas vêm do conjunto AWS Architecture Icons incluído no draw.io e seguem os termos da AWS.

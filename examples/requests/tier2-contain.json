@@ -1,0 +1,16 @@
+{
+  "accounts": ["444444444444"],
+  "regions": ["us-east-1"],
+  "requested_tier": 2,
+  "description": "Leaked access key used from an unknown IP to launch instances.",
+  "requested_by": "jane.doe@example.com",
+  "threat_ips": ["203.0.113.10"],
+  "targets": {
+    "access_keys": [{ "account": "444444444444", "user": "ci-deploy", "access_key_id": "AKIAEXAMPLEEXAMPLE01" }],
+    "users": [{ "account": "444444444444", "user": "ci-deploy" }],
+    "roles": [{ "account": "444444444444", "role": "app-runtime" }],
+    "instances": [{ "account": "444444444444", "region": "us-east-1", "instance_id": "i-0123456789abcdef0" }],
+    "subnets": [],
+    "buckets": [{ "account": "444444444444", "bucket": "example-customer-exports" }]
+  }
+}

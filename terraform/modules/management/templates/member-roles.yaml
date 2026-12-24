@@ -1,0 +1,153 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Break-glass member roles: the containment role used by the automation in the security account, and the
+  BreakGlass-IR role responders reach through the break-glass entry role.
+
+Parameters:
+  ActionsRoleArn:
+    Type: String
+    Description: Role of the actions Lambda in the security account.
+  BreakGlassEntryRoleArn:
+    Type: String
+    Description: Break-glass entry role in the security account.
+  ContainmentRoleName:
+    Type: String
+    Default: BreakGlassContainmentRole
+  BreakGlassRoleName:
+    Type: String
+    Default: BreakGlass-IR
+  BreakGlassPolicyArns:
+    Type: CommaDelimitedList
+    Description: Managed policies for the BreakGlass-IR role.
+  RolePath:
+    Type: String
+    Default: /breakglass/
+    Description: IAM path for both roles; the quarantine and protection SCPs match it.
+
+Resources:
+  ContainmentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref ContainmentRoleName
+      Path: !Ref RolePath
+      Description: Used only by the break-glass automation. Exempt from the quarantine SCP.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref ActionsRoleArn
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: tier1-preserve-and-diagnose
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Read
+                Effect: Allow
+                Action:
+                  - cloudtrail:LookupEvents
+                  - guardduty:ListDetectors
+                  - guardduty:GetDetector
+                  - ec2:DescribeInstances
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeNetworkAcls
+                  - iam:GetUser
+                  - iam:GetRole
+                  - iam:GetUserPolicy
+                  - iam:GetRolePolicy
+                  - iam:ListRoles
+                  - iam:ListAccessKeys
+                  - iam:ListUserPolicies
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedUserPolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListGroupsForUser
+                  - iam:GenerateCredentialReport
+                  - iam:GetCredentialReport
+                  - ce:GetCostAndUsage
+                  - kms:DescribeKey
+                  - s3:GetBucketLocation
+                  - s3:GetBucketPublicAccessBlock
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+              - Sid: PreserveEvidenceAndKeys
+                Effect: Allow
+                Action:
+                  - ec2:CreateSnapshots
+                  - ec2:CreateSnapshot
+                  - kms:CancelKeyDeletion
+                  - kms:EnableKey
+                  - ssm:SendCommand
+                Resource: "*"
+              - Sid: TagOnlyWhatTheAutomationCreates
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction:
+                      - CreateSnapshots
+                      - CreateSnapshot
+                      - CreateSecurityGroup
+                      - CreateNetworkAcl
+              - Sid: MarkIsolatedInstances
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:${AWS::Partition}:ec2:*:*:instance/*
+                Condition:
+                  ForAllValues:StringLike:
+                    aws:TagKeys:
+                      - breakglass:*
+        - PolicyName: tier2-tier3-contain
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Identities
+                Effect: Allow
+                Action:
+                  - iam:UpdateAccessKey
+                  - iam:PutUserPolicy
+                  - iam:DeleteUserPolicy
+                  - iam:PutRolePolicy
+                Resource: "*"
+              - Sid: Network
+                Effect: Allow
+                Action:
+                  - ec2:CreateSecurityGroup
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:DeleteSecurityGroup
+                  - ec2:ModifyNetworkInterfaceAttribute
+                  - ec2:CreateNetworkAcl
+                  - ec2:DeleteNetworkAcl
+                  - ec2:ReplaceNetworkAclAssociation
+                Resource: "*"
+              - Sid: Buckets
+                Effect: Allow
+                Action: s3:PutBucketPublicAccessBlock
+                Resource: "*"
+
+  BreakGlassRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref BreakGlassRoleName
+      Path: !Ref RolePath
+      Description: Human break-glass access during an incident. Every use of the entry role raises an alarm.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref BreakGlassEntryRoleArn
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+      ManagedPolicyArns: !Ref BreakGlassPolicyArns
+
+Outputs:
+  ContainmentRoleArn:
+    Value: !GetAtt ContainmentRole.Arn
+  BreakGlassRoleArn:
+    Value: !GetAtt BreakGlassRole.Arn

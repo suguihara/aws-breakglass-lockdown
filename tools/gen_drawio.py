@@ -9,7 +9,10 @@ Usage:
 tools/render_png.sh can screenshot them to PNG. Labels are written in Portuguese
 and translated through tools/i18n_en.json for --lang en.
 """
-import argparse, html, json, os
+import argparse
+import html
+import json
+import os
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--lang", choices=["en", "pt-BR"], default="en")
@@ -175,13 +178,13 @@ def page_arquitetura():
     sfn = p.icon(br("Step Functions\nLockdown"), c[3], r[0], "step_functions", COL["integ"], top=True)
     lam = p.icon(br("Lambda\nações de contenção"), c[4], r[0], "lambda", COL["compute"], top=True)
     sir = p.icon(br("Security Incident\nResponse"), c[5], r[0], "security_incident_response", COL["sec"])
-    apr = p.icon(br("Aprovação\nAmazon Q in chat"), c[1], r[1], "chatbot", COL["mgmt"])
+    apr = p.icon(br("Aprovação\nAPI assinada (IAM)"), c[1], r[1], "api_gateway", COL["integ"])
     unl = p.icon(br("Step Functions\nUnlock"), c[4], r[1], "step_functions", COL["integ"])
     ddb = p.icon(br("DynamoDB\nestado original"), c[5], r[1], "dynamodb", COL["db"])
-    ath = p.icon(br("CloudTrail Lake\n/ Athena"), c[6], r[1], "athena", COL["analytics"])
+    p.icon(br("CloudTrail Lake\n/ Athena"), c[6], r[1], "athena", COL["analytics"])
     bg = p.icon(br("Role BreakGlass-IR\n(MFA, fora do IdP)"), c[1], r[2], "identity_and_access_management", COL["sec"])
     s3e = p.icon(br("S3 evidências\n(Object Lock)"), c[5], r[2], "s3", COL["storage"])
-    ce = p.icon("Cost Explorer", c[6], r[2], "cost_explorer", COL["cost"])
+    p.icon("Cost Explorer", c[6], r[2], "cost_explorer", COL["cost"])
 
     # Workload accounts
     p.group("Contas de workload (OUs Prod e Dev)", 270, 850, 950, 250, "group_account", "#CD2264")
@@ -194,7 +197,6 @@ def page_arquitetura():
     p.icon(br("Chaves KMS"), rx + 345, ry, "key_management_service", COL["sec"])
     p.shape_icon(br("Network ACL"), rx + 460, ry, "network_access_control_list", COL["net"])
     res_group_anchor = p.box("", 860, 955, 1, 1, fill="none", stroke="none")
-    ssm = p.icon(br("SSM Automation\nAWSSupport-Contain*"), 990, 925, "systems_manager", COL["mgmt"])
     crole = p.icon(br("ContainmentRole"), 1120, 925, "identity_and_access_management", COL["sec"])
     p.text("Logs de todas as contas vão para a conta Log Archive", 300, 1060, 560, 24, font=11, color="#545B64")
 
@@ -203,12 +205,12 @@ def page_arquitetura():
                  "rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#FDECEE;strokeColor=#DD344C;dashed=1;"
                  "verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;fontSize=13;fontStyle=1;fontColor=#DD344C;"
                  + FONT)
-    p.box("<b>SCP de quarentena</b><br>Deny * para todos os principals,<br>exceto BreakGlass-IR e as roles do<br>"
-          "Security Incident Response", 1265, 895, 330, 95, fill="#FFFFFF", stroke="#DD344C", font=12)
+    p.box("<b>SCP de quarentena</b><br>Deny * para todos os principals,<br>exceto BreakGlass-IR, a role de contenção<br>"
+          "e as roles do Security Incident Response", 1265, 895, 330, 95, fill="#FFFFFF", stroke="#DD344C", font=12)
     p.box("Conta afetada", 1340, 1015, 180, 50, fill="#FFFFFF", stroke="#232F3E", font=12, bold=True)
 
     # External actors
-    apv = p.shape_icon(br("Aprovadores\n(Slack / Teams)"), 110, 560, "users", "#232F3D")
+    apv = p.shape_icon(br("Aprovadores\n(aviso via SNS)"), 110, 560, "users", "#232F3D")
     rsp = p.shape_icon(br("Responder\nde plantão"), 110, 690, "user", "#232F3D")
     p.box("IdP externo<br>(Okta / Entra ID)<br><i>ação manual</i>", 60, 900, 160, 80, dashed=True, font=12)
     cirt = p.shape_icon(br("Responders da AWS\n(CIRT)"), 1700, 430, "users", "#232F3D")
@@ -231,8 +233,7 @@ def page_arquitetura():
     p.edge(lam, org_role, "7 Nível 3", points=[(1150, 460), (1150, 195)], exit=(1, 0.5), entry=(0, 0.5), lpos=0.3)
     p.edge(org_role, org, "")
     p.edge(org, q, "move conta + SCP", points=[(1625, 195), (1625, 975)], exit=(1, 0.5), entry=(1, 0.5))
-    p.edge(crole, ssm, "")
-    p.edge(ssm, res_group_anchor, "DryRun=false")
+    p.edge(crole, res_group_anchor, "APIs diretas")
     return p
 
 
@@ -270,13 +271,13 @@ def page_fluxo():
     p.box("1º · Capturar a memória (SSM) das instâncias afetadas antes de isolar", 400, 862, 560, 48,
           stroke="#ED7100", font=12, bold=True)
     for (bx, by, t) in [
-        (lx, 925, "Runbooks AWSSupport-ContainIAMPrincipal, ContainEC2Instance e ContainS3Resource (DryRun=false)"),
+        (lx, 925, "Isolar instâncias (security group sem regras) e bloquear acesso público dos buckets"),
         (rx2, 925, "Desativar access keys e anexar policy deny-all ao principal"),
         (lx, 1010, "Revogar as sessões ativas das roles usadas"),
         (rx2, 1010, "Network ACL deny na subnet afetada"),
     ]:
         p.box(t, bx, by, bw, bh + 5, stroke="#ED7100", font=12)
-    p.box("Antes de cada mudança, o valor original vai para o DynamoDB; os runbooks guardam o próprio backup.",
+    p.box("Antes de cada mudança, o valor original vai para o DynamoDB, e a reversão usa esse registro.",
           1060, 900, 330, 90, fill="#FFFBEA", stroke="#D6A700", dashed=True, align="left", font=12)
 
     d2 = p.diamond("Atividade persiste ou o escopo<br>é a conta inteira?<br>(2 aprovações)", 510, 1145, 340, 130)
@@ -287,7 +288,7 @@ def page_fluxo():
     n3 = p.container("Nível 3 · Lockdown da conta · 2 aprovações", 380, 1305, 600, 215, "#DD344C", "#FDECEE")
     for (bx, by, t) in [
         (lx, 1352, "Mover a conta para a OU Quarantine (SCP deny *, exceto IR e break-glass)"),
-        (rx2, 1352, "SCP que nega ações do root e remoção das credenciais de root"),
+        (rx2, 1352, "Remoção opcional das credenciais de root (AssumeRoot); a SCP também vale para o root"),
         (lx, 1435, "Revogar as sessões de todas as roles da conta"),
         (rx2, 1435, "Gravar estado e horário de cada ação para a reversão"),
     ]:
@@ -339,8 +340,8 @@ def page_reversao():
     steps = [
         "Etapa 1 · Reconstruir a partir de IaC e AMIs corrigidas; restaurar backup anterior ao primeiro sinal",
         "Etapa 2 · Devolver a conta à OU original (sai a SCP de quarentena)",
-        "Etapa 3 · Restaurar rede e configurações a partir do backup dos runbooks",
-        "Etapa 4 · Emitir credenciais novas e migrar workloads para roles; nunca reativar chaves antigas",
+        "Etapa 3 · Restaurar security groups, network ACLs e acesso público dos buckets a partir do DynamoDB",
+        "Etapa 4 · Tirar as policies deny-all; emitir credenciais novas e nunca reativar chaves antigas",
         "Etapa 5 · Apagar as chaves antigas depois de guardada a evidência",
     ]
     ids = []

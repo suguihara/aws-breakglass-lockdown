@@ -1,0 +1,8 @@
+{
+  "accounts": ["444444444444"],
+  "regions": ["us-east-1", "us-west-2"],
+  "requested_tier": 1,
+  "start_time": "2026-12-20T00:00:00Z",
+  "description": "Unknown EC2 instances and a spike in spend reported by the account owner.",
+  "requested_by": "jane.doe@example.com"
+}

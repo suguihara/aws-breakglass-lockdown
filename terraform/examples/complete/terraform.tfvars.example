@@ -1,0 +1,13 @@
+security_account_id   = "111111111111"
+management_account_id = "222222222222"
+protected_account_ids = ["333333333333"] # Log Archive
+
+# An emergency IAM user in the security account, with hardware MFA, outside the corporate IdP
+breakglass_trusted_principal_arns = ["arn:aws:iam::111111111111:user/breakglass-emergency"]
+
+notification_emails = ["security-oncall@example.com"]
+escalation_emails   = ["security-leads@example.com"]
+
+case_watchers = [
+  { email = "security-oncall@example.com", name = "Security on-call" },
+]
