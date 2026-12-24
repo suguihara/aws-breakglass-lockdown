@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Lambda code (ruff + pytest on moto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12" # same as the Lambda runtime
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - run: pip install -r tests/requirements.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit tests
+        run: pytest -q tests
+
+      - name: Diagrams match their generator
+        run: |
+          for lang in en pt-BR es; do
+            python tools/gen_drawio.py --lang "$lang" --out "$RUNNER_TEMP/$lang.drawio" > /dev/null
+            if ! cmp -s "$RUNNER_TEMP/$lang.drawio" "diagrams/$lang/breakglass-lockdown-aws.drawio"; then
+              echo "::error file=diagrams/$lang/breakglass-lockdown-aws.drawio::Out of date. Run tools/build.sh and commit the result."
+              exit 1
+            fi
+          done
+
+  terraform:
+    name: Terraform (fmt, validate, test with mocked providers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "~1.14"
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive -diff terraform
+
+      - name: Validate and test
+        run: |
+          for dir in terraform/modules/security terraform/modules/management terraform/modules/alarm_region terraform/examples/complete; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            if [ -d "$dir/tests" ]; then
+              terraform -chdir="$dir" test
+            fi
+            echo "::endgroup::"
+          done

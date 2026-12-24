@@ -1,5 +1,7 @@
 # Break-glass y lockdown de cuentas de AWS
 
+[![CI](https://github.com/suguihara/aws-breakglass-lockdown/actions/workflows/ci.yml/badge.svg)](https://github.com/suguihara/aws-breakglass-lockdown/actions/workflows/ci.yml)
+
 **Idioma:** [English](README.md) (versión de referencia) · [Português (Brasil)](README.pt-BR.md) · Español
 
 La versión de referencia de este repositorio es la versión en inglés. Este archivo es una traducción; si hay diferencias, prevalece el texto en inglés.

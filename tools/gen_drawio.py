@@ -351,8 +351,8 @@ def page_reversao():
     for s in steps:
         ids.append(p.box(s, 320, y, 560, 60, stroke="#232F3E", font=12))
         y += 82
-    for a, b in zip(ids, ids[1:]):
-        p.edge(a, b)
+    for i in range(len(ids) - 1):
+        p.edge(ids[i], ids[i + 1])
 
     d2 = p.diamond("Nova atividade<br>suspeita?", 440, 1000, 320, 120)
     again = p.box("Novo disparo do lockdown", 850, 1030, 280, 60, fill="#FDECEE", stroke="#DD344C", bold=True)

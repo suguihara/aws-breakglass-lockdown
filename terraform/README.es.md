@@ -161,10 +161,14 @@ La automatización nunca deshace lo siguiente, y el resumen final lo lista: acce
 ## Pruebas
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install boto3 moto pytest
+python3 -m venv .venv && .venv/bin/pip install -r tests/requirements.txt
+.venv/bin/ruff check .                       # lint (reglas en ruff.toml)
 .venv/bin/pytest tests                       # código de las Lambdas contra moto
+terraform fmt -check -recursive terraform
 cd terraform/modules/security && terraform init -backend=false && terraform test
 cd ../management && terraform init -backend=false && terraform test
 ```
 
 Las pruebas de Terraform usan providers simulados, así que no necesitan credenciales de AWS. Verifican las conexiones y los valores por defecto, no el comportamiento de AWS.
+
+El [workflow de CI](../.github/workflows/ci.yml) ejecuta todo esto en cada push y pull request, con Python 3.12 (el runtime de las Lambdas): lint, pruebas unitarias, `terraform fmt`, `validate` en todos los módulos y en el ejemplo, y `terraform test`. También regenera los tres archivos `.drawio` y falla si difieren de los del repositorio. No necesita credenciales de AWS y solo pide lectura del repositorio; las actions quedan fijadas a un commit y Dependabot propone actualizaciones una vez al mes.

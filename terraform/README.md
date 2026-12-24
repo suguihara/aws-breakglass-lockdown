@@ -161,10 +161,14 @@ These are never undone by the automation, and the final summary lists them: deac
 ## Tests
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install boto3 moto pytest
+python3 -m venv .venv && .venv/bin/pip install -r tests/requirements.txt
+.venv/bin/ruff check .                       # lint (rules in ruff.toml)
 .venv/bin/pytest tests                       # Lambda code against moto
+terraform fmt -check -recursive terraform
 cd terraform/modules/security && terraform init -backend=false && terraform test
 cd ../management && terraform init -backend=false && terraform test
 ```
 
 The Terraform tests use mocked providers, so they need no AWS credentials. They check wiring and defaults, not AWS behavior.
+
+The [CI workflow](../.github/workflows/ci.yml) runs all of the above on every push and pull request, with Python 3.12 (the Lambda runtime): lint, unit tests, `terraform fmt`, `validate` on every module and the example, and `terraform test`. It also regenerates the three `.drawio` files and fails if they differ from the committed ones. It needs no AWS credentials and asks only for read access to the repository; actions are pinned to a commit and Dependabot proposes updates once a month.
