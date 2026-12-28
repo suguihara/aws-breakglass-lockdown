@@ -14,11 +14,11 @@ It turns the guidance in the AWS Security Blog post [What to do when you suspect
 
 ## Contents
 
+- [Getting started](#getting-started)
 - [Design principles](#design-principles)
 - [Reference architecture](#reference-architecture)
 - [Tiered execution flow](#tiered-execution-flow)
 - [Rollback flow](#rollback-flow)
-- [Prerequisites](#prerequisites)
 - [Break-glass identity, approvals and out-of-band channel](#break-glass-identity-approvals-and-out-of-band-channel)
 - [Limits and manual steps](#limits-and-manual-steps)
 - [Implementation](#implementation)
@@ -26,6 +26,68 @@ It turns the guidance in the AWS Security Blog post [What to do when you suspect
 - [Diagrams and tooling](#diagrams-and-tooling)
 - [Planned](#planned)
 - [License](#license)
+
+## Getting started
+
+### What you need
+
+Items 1 to 11 come from the basics listed in the AWS post; items 12 to 15 complete this design.
+
+| # | Service or setting | Why | Where |
+| --- | --- | --- | --- |
+| 1 | AWS Organizations with all features | Quarantine OU, SCPs, delegated admin | Management |
+| 2 | Multi-Region CloudTrail organization trail | Evidence, and searches for StopLogging, AssumeRole, GetSecretValue | Writes to Log Archive |
+| 3 | S3 data events on sensitive buckets | Knowing which data was read; off by default | Organization trail |
+| 4 | VPC Flow Logs on every VPC | Tracing the attacker's traffic | Writes to Log Archive |
+| 5 | GuardDuty in every account and Region, with opt-in protection plans | Detection and the Tier 1 trigger | Admin in the security account |
+| 6 | Security Hub CSPM in every account and Region | Aggregated findings and exposure findings | Admin in the security account |
+| 7 | AWS Security Incident Response, 2+ contacts and containment roles | Case with AWS and containment by AWS responders | Security account |
+| 8 | Centralized root access | Removing root credentials from member accounts | Management |
+| 9 | AWS Budgets and Cost Anomaly Detection | Unexpected spend (EC2, Bedrock) | Every account |
+| 10 | AWS Backup with Vault Lock and restore testing | A clean recovery point | Accounts with critical data |
+| 11 | Amazon Bedrock model invocation logging | Prompts and responses if access is abused; off by default | Accounts that use Bedrock |
+| 12 | Containment and break-glass roles through a StackSet | Lets the orchestration act in each account | Every member account |
+| 13 | AWS Config | Records configuration before each change | Every account |
+| 14 | CloudTrail Lake or Athena | Fast queries during the incident | Security account |
+| 15 | Terraform 1.6+ | Deploys the automation; Python 3 runs the tests and the approval tool | Whoever deploys it |
+
+Opening a case through the AWS Support API needs a Business support plan or higher. The AWS Security Incident Response API has no such requirement.
+
+Not everything has to be in place on day one:
+
+- **To run the tests:** Python and Terraform only, with no AWS account.
+- **To deploy and get the automatic trigger:** items 1, 2, 5 and 15, plus StackSets trusted access and an emergency principal outside the corporate IdP. Terraform creates the roles in item 12. The full list is in [Before you deploy](terraform/README.md#before-you-deploy).
+- **Optional features:** item 7 lets Tier 1 open the case by itself, and item 8 is needed only to delete root credentials in Tier 3.
+- **To investigate and recover:** the other items. The automation does not call them, but without them you may not find out what was read, by whom, or have a clean copy to return to.
+
+### How far this goes
+
+| Area | Covered | Not covered |
+| --- | --- | --- |
+| Detection | GuardDuty findings start Tier 1; a responder can start any tier by hand | Security Hub findings, budget alerts and SIEM as triggers |
+| Evidence | EBS snapshots, IAM policies, credential report and a capped export of the CloudTrail event history | Memory capture, unless you provide the SSM document; full log analysis |
+| Containment | Access keys, users, role sessions, EC2 instances, subnets, S3 buckets and the whole account | Stopping EC2 instances or Lambda functions that are already running; the management account |
+| Approval | One person for Tier 2 and two for Tier 3, with escalation | Stopping the requester from approving their own request; that is up to your process |
+| Rollback | Original OU, network, S3 Block Public Access and the deny-all policies | Deactivated keys, revoked sessions and deleted root credentials |
+| Case with AWS | AWS Security Incident Response | AWS Support cases, opened by hand |
+| Outside AWS | Nothing | Okta or Microsoft Entra ID, root password, secret rotation, root cause and communication |
+
+**Validation status:** the automated tests simulate AWS. Before relying on this in an incident, your team needs to confirm in a non-production organization:
+
+- [ ] A high-severity GuardDuty sample finding, created in a test member account, starts Tier 1, and the evidence reaches the bucket.
+- [ ] Tier 2 waits for one approval and isolates a disposable instance and user.
+- [ ] Tier 3 waits for two different people and moves a test account to the Quarantine OU, while `BreakGlass-IR` still works there.
+- [ ] Unlock restores the OU, the network and the IAM policies, one approved stage at a time.
+- [ ] Using the break-glass role pages the on-call team, also from an extra Region.
+
+See [Limits and manual steps](#limits-and-manual-steps) and the [limits of the Terraform implementation](terraform/README.md#limits).
+
+### First steps
+
+1. Run the tests, with no AWS account: [Tests](terraform/README.md#tests).
+2. Answer the four decisions in [Break-glass identity, approvals and out-of-band channel](#break-glass-identity-approvals-and-out-of-band-channel), and choose operators and approvers.
+3. Deploy to a non-production organization: [Deploy](terraform/README.md#deploy).
+4. Go through the checklist above, then run a game day with the people who would be on call.
 
 ## Design principles
 
@@ -102,29 +164,6 @@ Rollback also needs two approvals and returns access in five stages, with approv
 The Terraform implementation automates the OU, network and IAM stages, each after its own approval; rebuilding, new credentials and deleting old keys stay with your team.
 
 The preconditions are: root cause and entry point known, backdoors removed, a period with no activity from the attacker's identities and IP addresses, and no new findings in GuardDuty or IAM Access Analyzer. Old keys are never re-enabled: access returns with new credentials, and the old keys are deleted only after the evidence is preserved.
-
-## Prerequisites
-
-Items 1 to 11 come from the basics listed in the AWS post; items 12 to 14 are what this automation needs.
-
-| # | Service or setting | Why | Where |
-| --- | --- | --- | --- |
-| 1 | AWS Organizations with all features | Quarantine OU, SCPs, delegated admin | Management |
-| 2 | Multi-Region CloudTrail organization trail | Evidence, and searches for StopLogging, AssumeRole, GetSecretValue | Writes to Log Archive |
-| 3 | S3 data events on sensitive buckets | Knowing which data was read; off by default | Organization trail |
-| 4 | VPC Flow Logs on every VPC | Tracing the attacker's traffic | Writes to Log Archive |
-| 5 | GuardDuty in every account and Region, with opt-in protection plans | Detection and the Tier 1 trigger | Admin in the security account |
-| 6 | Security Hub CSPM in every account and Region | Aggregated findings and exposure findings | Admin in the security account |
-| 7 | AWS Security Incident Response, 2+ contacts and containment roles | Case with AWS and containment by AWS responders | Security account |
-| 8 | Centralized root access | Removing root credentials from member accounts | Management |
-| 9 | AWS Budgets and Cost Anomaly Detection | Unexpected spend (EC2, Bedrock) | Every account |
-| 10 | AWS Backup with Vault Lock and restore testing | A clean recovery point | Accounts with critical data |
-| 11 | Amazon Bedrock model invocation logging | Prompts and responses if access is abused; off by default | Accounts that use Bedrock |
-| 12 | Containment and break-glass roles through a StackSet | Lets the orchestration act in each account | Every member account |
-| 13 | AWS Config | Records configuration before each change | Every account |
-| 14 | CloudTrail Lake or Athena | Fast queries during the incident | Security account |
-
-Opening a case through the AWS Support API needs a Business support plan or higher. The AWS Security Incident Response API has no such requirement.
 
 ## Break-glass identity, approvals and out-of-band channel
 

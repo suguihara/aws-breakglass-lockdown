@@ -14,11 +14,11 @@ El proyecto convierte las recomendaciones del post del AWS Security Blog [What t
 
 ## Contenido
 
+- [Primeros pasos](#primeros-pasos)
 - [Principios de diseño](#principios-de-diseño)
 - [Arquitectura de referencia](#arquitectura-de-referencia)
 - [Flujo de ejecución por niveles](#flujo-de-ejecución-por-niveles)
 - [Flujo de reversión](#flujo-de-reversión)
-- [Requisitos previos](#requisitos-previos)
 - [Identidad de break-glass, aprobaciones y canal fuera de banda](#identidad-de-break-glass-aprobaciones-y-canal-fuera-de-banda)
 - [Límites y pasos manuales](#límites-y-pasos-manuales)
 - [Implementación](#implementación)
@@ -26,6 +26,68 @@ El proyecto convierte las recomendaciones del post del AWS Security Blog [What t
 - [Diagramas y herramientas](#diagramas-y-herramientas)
 - [Próximos pasos](#próximos-pasos)
 - [Licencia](#licencia)
+
+## Primeros pasos
+
+### Qué se necesita
+
+Los ítems 1 a 11 provienen de la lista básica del post de AWS; los ítems 12 a 15 completan este diseño.
+
+| # | Servicio o configuración | Para qué | Dónde |
+| --- | --- | --- | --- |
+| 1 | AWS Organizations con todas las funciones | OU de cuarentena, SCPs, delegated admin | Administración |
+| 2 | Trail de organización de CloudTrail, multirregión | Evidencia y búsquedas de StopLogging, AssumeRole, GetSecretValue | Escribe en Log Archive |
+| 3 | S3 data events en los buckets sensibles | Saber qué datos se leyeron; viene desactivado por defecto | Trail de organización |
+| 4 | VPC Flow Logs en todas las VPCs | Rastrear el tráfico del atacante | Escribe en Log Archive |
+| 5 | GuardDuty en todas las cuentas y regiones, con planes de protección opt-in | Detección y disparo del Nivel 1 | Admin en la cuenta de seguridad |
+| 6 | Security Hub CSPM en todas las cuentas y regiones | Findings agregados y exposure findings | Admin en la cuenta de seguridad |
+| 7 | AWS Security Incident Response, 2+ contactos y roles de contención | Caso con AWS y contención por los responders de AWS | Cuenta de seguridad |
+| 8 | Acceso root centralizado | Eliminar las credenciales de root de las cuentas miembro | Administración |
+| 9 | AWS Budgets y Cost Anomaly Detection | Gasto inesperado (EC2, Bedrock) | Todas las cuentas |
+| 10 | AWS Backup con Vault Lock y pruebas de restauración | Un punto de recuperación limpio | Cuentas con datos críticos |
+| 11 | Registro de invocación de modelos de Amazon Bedrock | Prompts y respuestas si se abusa del acceso; viene desactivado | Cuentas que usan Bedrock |
+| 12 | Roles de contención y de break-glass mediante un StackSet | Permite que la orquestación actúe en cada cuenta | Todas las cuentas miembro |
+| 13 | AWS Config | Registra la configuración antes de cada cambio | Todas las cuentas |
+| 14 | CloudTrail Lake o Athena | Consultas rápidas durante el incidente | Cuenta de seguridad |
+| 15 | Terraform 1.6+ | Despliega la automatización; Python 3 ejecuta las pruebas y la herramienta de aprobación | Quien hace el despliegue |
+
+Abrir un caso mediante la AWS Support API requiere un plan Business o superior. La API de AWS Security Incident Response no tiene ese requisito.
+
+No todo tiene que estar listo el primer día:
+
+- **Para ejecutar las pruebas:** solo Python y Terraform, sin cuenta de AWS.
+- **Para desplegar y tener el disparo automático:** ítems 1, 2, 5 y 15, más el trusted access de StackSets y un principal de emergencia fuera del IdP corporativo. Terraform crea los roles del ítem 12. La lista completa está en [Antes de desplegar](terraform/README.es.md#antes-de-desplegar).
+- **Funciones opcionales:** con el ítem 7, el Nivel 1 abre el caso solo; el ítem 8 solo hace falta para borrar credenciales de root en el Nivel 3.
+- **Para investigar y recuperar:** los demás ítems. La automatización no los llama, pero sin ellos quizá no descubra qué se leyó y quién lo hizo, ni tenga una copia limpia para restaurar.
+
+### Hasta dónde llega la solución
+
+| Área | Cubre | No cubre |
+| --- | --- | --- |
+| Detección | Los findings de GuardDuty inician el Nivel 1; un responder puede iniciar cualquier nivel a mano | Findings de Security Hub, alertas de presupuesto y SIEM como disparo |
+| Evidencia | Snapshots de EBS, políticas de IAM, credential report y una exportación limitada del event history de CloudTrail | Captura de memoria, salvo que usted proporcione el documento de SSM; análisis completo de los logs |
+| Contención | Access keys, usuarios, sesiones de roles, instancias EC2, subnets, buckets de S3 y la cuenta completa | Detener instancias EC2 o funciones Lambda que ya están en ejecución; la cuenta de administración |
+| Aprobación | Una persona en el Nivel 2 y dos en el Nivel 3, con escalamiento | Impedir que quien hizo la solicitud la apruebe; eso depende de su proceso |
+| Reversión | OU original, red, S3 Block Public Access y las políticas deny-all | Claves desactivadas, sesiones revocadas y credenciales de root borradas |
+| Caso con AWS | AWS Security Incident Response | Casos de AWS Support, abiertos a mano |
+| Fuera de AWS | Nada | Okta o Microsoft Entra ID, contraseña de root, rotación de secretos, causa raíz y comunicación |
+
+**Estado de la validación:** las pruebas automatizadas simulan AWS. Antes de depender de esto en un incidente, su equipo debe confirmar en una organización que no sea de producción:
+
+- [ ] Un finding de ejemplo de GuardDuty, de severidad alta y generado en una cuenta miembro de prueba, inicia el Nivel 1, y la evidencia llega al bucket.
+- [ ] El Nivel 2 espera una aprobación y aísla una instancia y un usuario desechables.
+- [ ] El Nivel 3 espera a dos personas distintas y mueve una cuenta de prueba a la OU de cuarentena, y `BreakGlass-IR` sigue funcionando en ella.
+- [ ] Unlock restaura la OU, la red y las políticas de IAM, una etapa aprobada a la vez.
+- [ ] El uso del rol de break-glass avisa al equipo de guardia, también desde una región adicional.
+
+Vea también [Límites y pasos manuales](#límites-y-pasos-manuales) y los [límites de la implementación en Terraform](terraform/README.es.md#límites).
+
+### Por dónde empezar
+
+1. Ejecute las pruebas, sin cuenta de AWS: [Pruebas](terraform/README.es.md#pruebas).
+2. Responda las cuatro decisiones de [Identidad de break-glass, aprobaciones y canal fuera de banda](#identidad-de-break-glass-aprobaciones-y-canal-fuera-de-banda) y elija operadores y aprobadores.
+3. Despliegue en una organización que no sea de producción: [Despliegue](terraform/README.es.md#desplegar).
+4. Recorra la lista anterior y luego haga un game day con quienes estarían de guardia.
 
 ## Principios de diseño
 
@@ -102,29 +164,6 @@ La reversión también requiere dos aprobaciones y devuelve el acceso en cinco e
 La implementación en Terraform automatiza las etapas de OU, red e IAM, cada una con su propia aprobación; la reconstrucción, las credenciales nuevas y el borrado de las claves antiguas quedan a cargo de su equipo.
 
 Las precondiciones son: causa raíz y punto de entrada conocidos, backdoors eliminados, un período sin actividad de las identidades y direcciones IP del atacante, y ningún finding nuevo en GuardDuty ni en IAM Access Analyzer. Las claves antiguas nunca se reactivan: el acceso vuelve con credenciales nuevas, y las antiguas se borran solo después de preservar la evidencia.
-
-## Requisitos previos
-
-Los ítems 1 a 11 provienen de la lista básica del post de AWS; los ítems 12 a 14 son lo que necesita esta automatización.
-
-| # | Servicio o configuración | Para qué | Dónde |
-| --- | --- | --- | --- |
-| 1 | AWS Organizations con todas las funciones | OU de cuarentena, SCPs, delegated admin | Administración |
-| 2 | Trail de organización de CloudTrail, multirregión | Evidencia y búsquedas de StopLogging, AssumeRole, GetSecretValue | Escribe en Log Archive |
-| 3 | S3 data events en los buckets sensibles | Saber qué datos se leyeron; viene desactivado por defecto | Trail de organización |
-| 4 | VPC Flow Logs en todas las VPCs | Rastrear el tráfico del atacante | Escribe en Log Archive |
-| 5 | GuardDuty en todas las cuentas y regiones, con planes de protección opt-in | Detección y disparo del Nivel 1 | Admin en la cuenta de seguridad |
-| 6 | Security Hub CSPM en todas las cuentas y regiones | Findings agregados y exposure findings | Admin en la cuenta de seguridad |
-| 7 | AWS Security Incident Response, 2+ contactos y roles de contención | Caso con AWS y contención por los responders de AWS | Cuenta de seguridad |
-| 8 | Acceso root centralizado | Eliminar las credenciales de root de las cuentas miembro | Administración |
-| 9 | AWS Budgets y Cost Anomaly Detection | Gasto inesperado (EC2, Bedrock) | Todas las cuentas |
-| 10 | AWS Backup con Vault Lock y pruebas de restauración | Un punto de recuperación limpio | Cuentas con datos críticos |
-| 11 | Registro de invocación de modelos de Amazon Bedrock | Prompts y respuestas si se abusa del acceso; viene desactivado | Cuentas que usan Bedrock |
-| 12 | Roles de contención y de break-glass mediante un StackSet | Permite que la orquestación actúe en cada cuenta | Todas las cuentas miembro |
-| 13 | AWS Config | Registra la configuración antes de cada cambio | Todas las cuentas |
-| 14 | CloudTrail Lake o Athena | Consultas rápidas durante el incidente | Cuenta de seguridad |
-
-Abrir un caso mediante la AWS Support API requiere un plan Business o superior. La API de AWS Security Incident Response no tiene ese requisito.
 
 ## Identidad de break-glass, aprobaciones y canal fuera de banda
 
